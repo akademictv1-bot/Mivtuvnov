@@ -1,0 +1,34 @@
+# Environment variables & secrets (NEVER commit real secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.keystore
+*.jks
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js / Vercel
+.next/
+out/
+.vercel/
+
+# Expo / React Native
+.expo/
+dist/
+web-build/
+android/
+ios/
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.log
