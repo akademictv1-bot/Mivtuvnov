@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "MivTuvNov",
+    "slug": "mivtuvnov",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "mivtuvnov",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F6F8FA"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
