@@ -48,6 +48,24 @@ Sem backend próprio (NestJS etc.) salvo necessidade estrita + aprovação.
 > **REMOÇÕES NA IMPLEMENTAÇÃO:** as telas de design têm coisas que não
 > vão para a app real. Ver a caixa no topo de `context/decisions.md`.
 
+## Como correr (desenvolvimento, sem servidor)
+
+```bash
+# Mobile (uma vez: instalar as dependências novas)
+cd apps/mobile
+npx expo install @react-native-async-storage/async-storage expo-network expo-image-manipulator expo-crypto
+npm install
+npx expo start -c
+
+# Web (portal do cidadão)
+cd apps/web
+npm install
+npm run dev        # http://localhost:3000
+```
+
+`packages/shared` é o núcleo comum (regras, textos, contrato com o servidor). Ver `packages/shared/README.md`.
+Enquanto não há Supabase, os dados ficam no próprio dispositivo/navegador (servidor falso).
+
 ## Estrutura de pastas
 
 ```

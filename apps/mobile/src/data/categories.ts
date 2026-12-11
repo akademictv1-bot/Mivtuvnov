@@ -1,46 +1,16 @@
 import { ImageSourcePropType } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { CATEGORIES as BASE, CategoryKey } from '@mivtuvnov/shared';
 
-// 4 categorias travadas (context/decisions.md)
-export type CategoryKey =
-  | 'roubo_cabos'
-  | 'vandalismo_transformador'
-  | 'roubo_postes'
-  | 'ligacoes_ilegais';
+export type { CategoryKey };
+export { categoryLabel } from '@mivtuvnov/shared';
 
-export type Category = {
-  key: CategoryKey;
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  image: ImageSourcePropType;
+// Rótulos e chaves vêm do pacote partilhado; aqui só o que é específico do mobile (ícones e imagens).
+const EXTRA: Record<CategoryKey, { icon: keyof typeof Ionicons.glyphMap; image: ImageSourcePropType }> = {
+  roubo_cabos: { icon: 'flash-outline', image: require('../../assets/categories/cabos.jpg') },
+  vandalismo_transformador: { icon: 'hammer-outline', image: require('../../assets/categories/transformador.jpg') },
+  roubo_postes: { icon: 'ellipsis-vertical', image: require('../../assets/categories/postes.jpg') },
+  ligacoes_ilegais: { icon: 'warning-outline', image: require('../../assets/categories/ligacoes.jpg') },
 };
 
-export const CATEGORIES: Category[] = [
-  {
-    key: 'roubo_cabos',
-    label: 'Roubo de Cabos',
-    icon: 'flash-outline',
-    image: require('../../assets/categories/cabos.jpg'),
-  },
-  {
-    key: 'vandalismo_transformador',
-    label: 'Vandalismo Transformador',
-    icon: 'hammer-outline',
-    image: require('../../assets/categories/transformador.jpg'),
-  },
-  {
-    key: 'roubo_postes',
-    label: 'Roubo de Postes',
-    icon: 'ellipsis-vertical',
-    image: require('../../assets/categories/postes.jpg'),
-  },
-  {
-    key: 'ligacoes_ilegais',
-    label: 'Ligações Ilegais',
-    icon: 'warning-outline',
-    image: require('../../assets/categories/ligacoes.jpg'),
-  },
-];
-
-export const categoryLabel = (key: CategoryKey) =>
-  CATEGORIES.find((c) => c.key === key)?.label ?? key;
+export const CATEGORIES = BASE.map((c) => ({ ...c, ...EXTRA[c.key] }));

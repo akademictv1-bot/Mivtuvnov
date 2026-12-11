@@ -1,226 +1,205 @@
-import React, { useState } from 'react';
-import {
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, BackHandler, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import { canContinue, ColorTokens, LIMITS, radius, spacing } from '@mivtuvnov/shared';
 import AppHeader from '../../src/components/AppHeader';
 import Button from '../../src/components/Button';
-import LocationPicker from '../../src/components/LocationPicker';
+import LocationPicker, { GpsStatus } from '../../src/components/LocationPicker';
 import { CATEGORIES } from '../../src/data/categories';
-import { useReport } from '../../src/state/ReportContext';
-import { colors, radius, spacing } from '../../src/theme';
+import { compressPhoto } from '../../src/lib/image';
+import { useReports } from '../../src/state/ReportsProvider';
+import { useThemedStyles } from '../../src/theme/ThemeProvider';
 
-const MAX_CHARS = 500;
-const MAX_PHOTOS = 5;
+const TITLES = { 1: 'Tipo de denúncia', 2: 'Descrição e local', 3: 'Fotografias' } as const;
 
+// Passos 1–3 (o passo 4 é a confirmação, em /denuncia/confirmacao). O rascunho é guardado no telefone em cada alteração.
 export default function NovaDenuncia() {
   const router = useRouter();
-  const { draft, setDraft, resetDraft, submit } = useReport();
-  const [menuOpen, setMenuOpen] = useState(!draft.category);
+  const { styles, colors } = useThemedStyles(makeStyles);
+  const { draft, store } = useReports();
+  const [gps, setGps] = useState<GpsStatus>('idle');
+  const [busy, setBusy] = useState(false);
+  const step = draft.step;
 
-  const selected = CATEGORIES.find((c) => c.key === draft.category);
-  const canSend = !!draft.category && draft.description.trim().length > 0 && !!draft.coords;
+  const back = () => {
+    if (step > 1) store.setDraft({ step: (step - 1) as 1 | 2 });
+    else router.back();
+  };
 
-  const addFromGallery = async () => {
-    const remaining = MAX_PHOTOS - draft.photos.length;
-    if (remaining <= 0) return;
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      selectionLimit: remaining,
-      quality: 0.7,
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (store.getState().draft.step > 1) {
+        store.setDraft({ step: (store.getState().draft.step - 1) as 1 | 2 });
+        return true;
+      }
+      return false;
     });
-    if (!res.canceled) {
-      setDraft({ photos: [...draft.photos, ...res.assets.map((a) => a.uri)].slice(0, MAX_PHOTOS) });
+    return () => sub.remove();
+  }, [store]);
+
+  const addPhotos = async (uris: { uri: string; width?: number; height?: number }[]) => {
+    setBusy(true);
+    try {
+      const done: string[] = [];
+      for (const a of uris) done.push(await compressPhoto(a.uri, a.width, a.height));
+      store.setDraft({ photos: [...store.getState().draft.photos, ...done].slice(0, LIMITS.maxPhotos) });
+    } finally {
+      setBusy(false);
     }
   };
 
-  const takePhoto = async () => {
-    if (draft.photos.length >= MAX_PHOTOS) return;
+  const fromGallery = async () => {
+    const remaining = LIMITS.maxPhotos - draft.photos.length;
+    if (remaining <= 0) return;
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: remaining, quality: 1 });
+    if (!res.canceled) await addPhotos(res.assets);
+  };
+
+  const fromCamera = async () => {
+    if (draft.photos.length >= LIMITS.maxPhotos) return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) return;
-    const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
-    if (!res.canceled) setDraft({ photos: [...draft.photos, res.assets[0].uri] });
+    if (!perm.granted) {
+      Alert.alert('Câmara', 'Sem permissão para usar a câmara. Podes escolher fotos da galeria.');
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({ quality: 1 });
+    if (!res.canceled) await addPhotos(res.assets);
   };
 
-  const removePhoto = (uri: string) => setDraft({ photos: draft.photos.filter((p) => p !== uri) });
-
-  const send = () => {
-    const code = submit();
-    if (!code) return;
-    resetDraft();
-    router.replace({ pathname: '/denuncia/confirmacao', params: { code } });
+  const send = async () => {
+    setBusy(true);
+    const id = await store.submitDraft();
+    setBusy(false);
+    if (id) router.replace({ pathname: '/denuncia/confirmacao', params: { id } });
   };
+
+  const ok = canContinue(step, draft);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <AppHeader onBack={() => router.back()} />
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <AppHeader onBack={back} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Nova denúncia</Text>
-
-        {/* Tipo de denúncia */}
-        <View style={styles.card}>
-          <Pressable style={styles.selectRow} onPress={() => setMenuOpen((o) => !o)}>
-            <View style={styles.selectIcon}>
-              <Ionicons name={selected?.icon ?? 'help-outline'} size={24} color={colors.ctaText} />
-            </View>
-            <Text style={[styles.selectText, !selected && { color: colors.textMuted }]}>
-              {selected?.label ?? 'Escolha o tipo de denúncia'}
-            </Text>
-            <Ionicons name={menuOpen ? 'chevron-up' : 'chevron-down'} size={22} color={colors.text} />
-          </Pressable>
-          {menuOpen &&
-            CATEGORIES.map((c) => (
-              <Pressable
-                key={c.key}
-                style={styles.option}
-                onPress={() => {
-                  setDraft({ category: c.key });
-                  setMenuOpen(false);
-                }}
-              >
-                <Text style={styles.optionText}>{c.label}</Text>
-                {draft.category === c.key && <Ionicons name="checkmark" size={20} color={colors.primary} />}
-              </Pressable>
-            ))}
-        </View>
-
-        {/* Descrição (ao tocar aqui abre o teclado) */}
-        <View style={styles.card}>
-          <TextInput
-            style={styles.input}
-            multiline
-            maxLength={MAX_CHARS}
-            placeholder="Descreva o incidente..."
-            placeholderTextColor={colors.textMuted}
-            value={draft.description}
-            onChangeText={(t) => setDraft({ description: t })}
-            textAlignVertical="top"
-          />
-          <Text style={styles.counter}>
-            {draft.description.length} / {MAX_CHARS}
-          </Text>
-        </View>
-
-        {/* Local */}
-        <LocationPicker value={draft.coords} onChange={(c) => setDraft({ coords: c })} height={190} />
-        <Text style={styles.hint}>Toque no mapa ou arraste o pino para indicar o local.</Text>
-
-        {/* Fotos */}
-        <View style={styles.card}>
-          <View style={styles.photoHeader}>
-            <Pressable style={styles.camera} onPress={takePhoto}>
-              <Ionicons name="camera" size={34} color={colors.primary} />
-            </Pressable>
-            <View style={styles.flex}>
-              <Text style={styles.photoTitle}>Adicionar fotos</Text>
-              <Text style={styles.photoSub}>Pode adicionar até {MAX_PHOTOS} fotos</Text>
-            </View>
+        <View style={styles.progress} accessibilityLabel={`Passo ${step} de 4`}>
+          <Text style={styles.stepLabel}>Passo {step} de 4</Text>
+          <View style={styles.bar}>
+            {[1, 2, 3, 4].map((n) => <View key={n} style={[styles.seg, n <= step && styles.segOn]} />)}
           </View>
-          <View style={styles.thumbs}>
-            {draft.photos.map((uri) => (
-              <View key={uri} style={styles.thumbWrap}>
-                <Image source={{ uri }} style={styles.thumb} />
-                <Pressable style={styles.remove} onPress={() => removePhoto(uri)} hitSlop={8}>
-                  <Ionicons name="close" size={14} color="#FFFFFF" />
+        </View>
+        <Text style={styles.title}>{TITLES[step]}</Text>
+
+        {step === 1 && (
+          <View style={styles.list}>
+            {CATEGORIES.map((c) => {
+              const on = draft.category === c.key;
+              return (
+                <Pressable key={c.key} style={[styles.catRow, on && styles.catRowOn]} onPress={() => store.setDraft({ category: c.key })} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                  <View style={styles.catIcon}><Ionicons name={c.icon} size={24} color={colors.ctaText} /></View>
+                  <Text style={styles.catText}>{c.label}</Text>
+                  <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={24} color={on ? colors.primary : colors.textMuted} />
                 </Pressable>
-              </View>
-            ))}
-            {draft.photos.length < MAX_PHOTOS && (
-              <Pressable style={styles.add} onPress={addFromGallery}>
-                <Ionicons name="add" size={28} color={colors.primary} />
-              </Pressable>
-            )}
+              );
+            })}
           </View>
-        </View>
-
-        <Button title="Denunciar" variant="cta" icon="megaphone-outline" disabled={!canSend} onPress={send} />
-        {!canSend && (
-          <Text style={styles.hint}>Escolha o tipo, descreva o incidente e indique o local no mapa.</Text>
         )}
+
+        {step === 2 && (
+          <>
+            <View style={styles.card}>
+              <TextInput
+                style={styles.input}
+                multiline
+                maxLength={LIMITS.descriptionMaxChars}
+                placeholder="Descreve o que aconteceu..."
+                placeholderTextColor={colors.textMuted}
+                value={draft.description}
+                onChangeText={(t) => store.setDraft({ description: t })}
+                textAlignVertical="top"
+              />
+              <Text style={styles.counter}>{draft.description.length} / {LIMITS.descriptionMaxChars}</Text>
+            </View>
+
+            <Text style={styles.gpsText}>
+              {gps === 'locating' && 'A obter a tua localização...'}
+              {gps === 'ok' && (draft.coords ? 'Local indicado. Podes tocar no mapa ou arrastar o pino para ajustar.' : '')}
+              {(gps === 'denied' || gps === 'error') && 'Não foi possível usar o GPS. Toca no mapa ou escreve o bairro abaixo.'}
+            </Text>
+            <LocationPicker value={draft.coords} onChange={(c) => store.setDraft({ coords: c })} height={230} onGpsStatus={setGps} />
+
+            {(gps === 'denied' || gps === 'error' || !draft.coords) && (
+              <View style={styles.card}>
+                <TextInput
+                  style={styles.bairro}
+                  placeholder="Bairro (ex.: nome do bairro em Chimoio)"
+                  placeholderTextColor={colors.textMuted}
+                  value={draft.locationText}
+                  onChangeText={(t) => store.setDraft({ locationText: t })}
+                  maxLength={80}
+                />
+              </View>
+            )}
+          </>
+        )}
+
+        {step === 3 && (
+          <>
+            <Text style={styles.sub}>{draft.photos.length} de {LIMITS.maxPhotos} fotos</Text>
+            <View style={styles.btnRow}>
+              <View style={styles.flex}><Button title="Tirar foto" variant="outline" icon="camera-outline" onPress={fromCamera} disabled={busy || draft.photos.length >= LIMITS.maxPhotos} /></View>
+              <View style={styles.flex}><Button title="Galeria" variant="outline" icon="images-outline" onPress={fromGallery} disabled={busy || draft.photos.length >= LIMITS.maxPhotos} /></View>
+            </View>
+            <View style={styles.thumbs}>
+              {draft.photos.map((uri) => (
+                <View key={uri} style={styles.thumbWrap}>
+                  <Image source={{ uri }} style={styles.thumb} />
+                  <Pressable style={styles.remove} onPress={() => store.setDraft({ photos: draft.photos.filter((p) => p !== uri) })} hitSlop={8} accessibilityLabel="Remover foto">
+                    <Ionicons name="close" size={14} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+            <Text style={styles.hint}>As fotos são opcionais. Evita fotografar rostos de pessoas.</Text>
+          </>
+        )}
+
+        {step < 3 ? (
+          <Button title="Continuar" onPress={() => store.setDraft({ step: (step + 1) as 2 | 3 })} disabled={!ok} />
+        ) : (
+          <Button title="Enviar denúncia" variant="cta" icon="megaphone-outline" onPress={send} disabled={!ok || busy} />
+        )}
+        {step === 2 && !ok && <Text style={styles.hint}>Descreve o incidente e indica o local (mapa ou bairro).</Text>}
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const THUMB = 84;
-const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-  title: { fontSize: 22, fontWeight: '700', color: colors.text },
-  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, elevation: 1 },
-  selectRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  selectIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
-    backgroundColor: colors.cta,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectText: { flex: 1, fontSize: 17, fontWeight: '700', color: colors.text },
-  option: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    marginTop: spacing.sm,
-  },
-  optionText: { fontSize: 15, color: colors.text },
-  input: { minHeight: 100, fontSize: 15, color: colors.text },
-  counter: { alignSelf: 'flex-end', fontSize: 12, color: colors.textMuted },
-  hint: { fontSize: 12, color: colors.textMuted, textAlign: 'center' },
-  photoHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  camera: {
-    width: 72,
-    height: 72,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  photoTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
-  photoSub: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
-  thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
-  thumbWrap: { width: THUMB, height: THUMB },
-  thumb: { width: THUMB, height: THUMB, borderRadius: radius.md },
-  remove: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 22,
-    height: 22,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  add: {
-    width: THUMB,
-    height: THUMB,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+const makeStyles = (c: ColorTokens) =>
+  StyleSheet.create({
+    flex: { flex: 1, backgroundColor: c.background },
+    content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+    progress: { gap: spacing.sm },
+    stepLabel: { fontSize: 13, fontWeight: '600', color: c.textMuted },
+    bar: { flexDirection: 'row', gap: spacing.xs },
+    seg: { flex: 1, height: 5, borderRadius: radius.pill, backgroundColor: c.border },
+    segOn: { backgroundColor: c.primary },
+    title: { fontSize: 22, fontWeight: '700', color: c.text },
+    list: { gap: spacing.sm },
+    catRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: c.card, borderRadius: radius.lg, padding: spacing.md, borderWidth: 2, borderColor: 'transparent' },
+    catRowOn: { borderColor: c.primary },
+    catIcon: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: c.cta, alignItems: 'center', justifyContent: 'center' },
+    catText: { flex: 1, fontSize: 16, fontWeight: '700', color: c.text },
+    card: { backgroundColor: c.card, borderRadius: radius.lg, padding: spacing.md, elevation: 1 },
+    input: { minHeight: 110, fontSize: 15, color: c.text },
+    counter: { alignSelf: 'flex-end', fontSize: 12, color: c.textMuted },
+    bairro: { fontSize: 15, color: c.text, minHeight: 40 },
+    gpsText: { fontSize: 13, color: c.textMuted },
+    sub: { fontSize: 15, fontWeight: '600', color: c.text },
+    btnRow: { flexDirection: 'row', gap: spacing.sm },
+    hint: { fontSize: 12, color: c.textMuted, textAlign: 'center' },
+    thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    thumbWrap: { width: THUMB, height: THUMB },
+    thumb: { width: THUMB, height: THUMB, borderRadius: radius.md },
+    remove: { position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center' },
+  });

@@ -1,0 +1,16 @@
+{
+  "name": "@mivtuvnov/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Regras, tipos, conteúdo e contrato de backend partilhados entre apps/mobile e apps/web. Sem dependências.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsc -p tsconfig.test.json && node .test-out/test/run.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  }
+}

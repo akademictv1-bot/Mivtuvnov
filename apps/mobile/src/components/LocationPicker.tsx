@@ -2,71 +2,70 @@ import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import MapView, { MapPressEvent, Marker, Region } from 'react-native-maps';
 import * as Location from 'expo-location';
-import { Coords } from '../state/ReportContext';
-import { radius } from '../theme';
+import { Coords, DEFAULT_MAP_CENTER, DEFAULT_MAP_DELTA, radius } from '@mivtuvnov/shared';
+import { useTheme } from '../theme/ThemeProvider';
 
-const MAPUTO: Region = { latitude: -25.9692, longitude: 32.5732, latitudeDelta: 0.08, longitudeDelta: 0.08 };
+export type GpsStatus = 'idle' | 'locating' | 'ok' | 'denied' | 'error';
 
-type Props = { value: Coords | null; onChange: (c: Coords) => void; height?: number };
+// Local-padrão: Chimoio (nunca Maputo).
+const CHIMOIO: Region = {
+  latitude: DEFAULT_MAP_CENTER.lat, longitude: DEFAULT_MAP_CENTER.lng,
+  latitudeDelta: DEFAULT_MAP_DELTA, longitudeDelta: DEFAULT_MAP_DELTA,
+};
 
-// Toque no mapa (ou arraste o pino) para indicar onde aconteceu o sinistro.
-export default function LocationPicker({ value, onChange, height }: Props) {
+type Props = {
+  value: Coords | null;
+  onChange: (c: Coords) => void;
+  height?: number;
+  onGpsStatus?: (s: GpsStatus) => void;
+};
+
+// GPS automático (se ainda não há local) + toque no mapa / arrastar o pino. Pino sempre verde.
+export default function LocationPicker({ value, onChange, height, onGpsStatus }: Props) {
   const mapRef = useRef<MapView>(null);
+  const { colors } = useTheme();
 
-  // Se ainda não há local, tenta centrar na posição atual do utilizador.
   useEffect(() => {
-    if (value) return;
+    if (value) { onGpsStatus?.('ok'); return; }
     let cancelled = false;
     (async () => {
       try {
+        onGpsStatus?.('locating');
         const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
+        if (status !== 'granted') { if (!cancelled) onGpsStatus?.('denied'); return; }
         const pos = await Location.getCurrentPositionAsync({});
         if (cancelled) return;
         const c = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         onChange(c);
-        mapRef.current?.animateToRegion({
-          latitude: c.lat,
-          longitude: c.lng,
-          latitudeDelta: 0.01,
-          longitudeDelta: 0.01,
-        });
+        onGpsStatus?.('ok');
+        mapRef.current?.animateToRegion({ latitude: c.lat, longitude: c.lng, latitudeDelta: 0.01, longitudeDelta: 0.01 });
       } catch {
-        // sem permissão ou sem GPS: o utilizador toca no mapa
+        if (!cancelled) onGpsStatus?.('error');
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const initialRegion: Region = value
     ? { latitude: value.lat, longitude: value.lng, latitudeDelta: 0.01, longitudeDelta: 0.01 }
-    : MAPUTO;
+    : CHIMOIO;
 
   const onPress = (e: MapPressEvent) => {
     const { latitude, longitude } = e.nativeEvent.coordinate;
     onChange({ lat: latitude, lng: longitude });
+    onGpsStatus?.('ok');
   };
 
   return (
     <View style={[styles.wrap, height ? { height } : { flex: 1 }]}>
-      <MapView
-        ref={mapRef}
-        style={StyleSheet.absoluteFill}
-        initialRegion={initialRegion}
-        onPress={onPress}
-        showsUserLocation
-        showsMyLocationButton
-      >
+      <MapView ref={mapRef} style={StyleSheet.absoluteFill} initialRegion={initialRegion} onPress={onPress} showsUserLocation showsMyLocationButton>
         {value && (
           <Marker
             coordinate={{ latitude: value.lat, longitude: value.lng }}
+            pinColor={colors.primary}
             draggable
-            onDragEnd={(e) =>
-              onChange({ lat: e.nativeEvent.coordinate.latitude, lng: e.nativeEvent.coordinate.longitude })
-            }
+            onDragEnd={(e) => onChange({ lat: e.nativeEvent.coordinate.latitude, lng: e.nativeEvent.coordinate.longitude })}
           />
         )}
       </MapView>
@@ -74,6 +73,4 @@ export default function LocationPicker({ value, onChange, height }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { borderRadius: radius.lg, overflow: 'hidden' },
-});
+const styles = StyleSheet.create({ wrap: { borderRadius: radius.lg, overflow: 'hidden' } });

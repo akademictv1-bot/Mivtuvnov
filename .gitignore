@@ -32,3 +32,11 @@ supabase/.branches/
 .DS_Store
 Thumbs.db
 *.log
+
+# build / testes
+.next/
+.test-out/
+node_modules/
+
+# TypeScript build cache
+*.tsbuildinfo

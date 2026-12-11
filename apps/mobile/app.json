@@ -5,13 +5,20 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "mivtuvnov",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F6F8FA"
+          "image": "./assets/brand/logo-fundo-branco.png",
+          "imageWidth": 260,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF",
+          "dark": {
+            "image": "./assets/brand/logo-fundo-preto.png",
+            "backgroundColor": "#0B1220"
+          }
         }
       ]
     ],
